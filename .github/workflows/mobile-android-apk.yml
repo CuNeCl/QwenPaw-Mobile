@@ -94,13 +94,42 @@ jobs:
           ls -la android
           grep -nE "compileSdk|targetSdk|minSdk|ndkVersion|buildToolsVersion" android/build.gradle android/app/build.gradle || true
 
+      - name: Probe plugin repositories (诊断用)
+        run: |
+          A="org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/1.0.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-1.0.0.pom"
+          for base in "https://plugins.gradle.org/m2" "https://maven.aliyun.com/repository/gradle-plugin" "https://repo.maven.apache.org/maven2"; do
+            code=$(curl -sL -o /dev/null -w "%{http_code}" --max-time 20 "$base/$A")
+            echo "$base -> $code"
+          done
+
+      - name: Write Gradle init script (plugin repo 兜底镜像)
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = 'https://maven.aliyun.com/repository/gradle-plugin' }
+                  gradlePluginPortal()
+                  mavenCentral()
+                  google()
+              }
+          }
+          EOF
+          cat ~/.gradle/init.gradle
+
       - name: Build APK
         working-directory: apps/qwenpaw-mobile/android
         env:
           GRADLE_TASK: ${{ inputs.gradle_task || 'assembleDebug' }}
         run: |
           echo "gradle task = $GRADLE_TASK"
-          ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace
+          if ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace; then
+            echo "gradle build ok"
+          else
+            echo "::warning::first gradle attempt failed, retrying once"
+            sleep 10
+            ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace --info | tail -120
+          fi
 
       - name: Collect APK + SHA256
         run: |
