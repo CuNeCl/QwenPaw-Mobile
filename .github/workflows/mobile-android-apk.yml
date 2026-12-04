@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       gradle_task:
-        description: "Gradle 任务（assembleRelease 是未签名包，一般不要选）"
+        description: "Gradle 任务：assembleRelease 内嵌 JS 可直接装；assembleDebug 需要 Metro 调试服务器"
         required: true
         default: "assembleDebug"
         type: choice
@@ -120,15 +120,17 @@ jobs:
       - name: Build APK
         working-directory: apps/qwenpaw-mobile/android
         env:
-          GRADLE_TASK: ${{ inputs.gradle_task || 'assembleDebug' }}
+          GRADLE_TASK: ${{ inputs.gradle_task || 'assembleRelease' }}
+          RN_ARCHS: arm64-v8a
         run: |
-          echo "gradle task = $GRADLE_TASK"
-          if ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace; then
+          echo "gradle task = $GRADLE_TASK  archs = $RN_ARCHS"
+          sed -n '/signingConfigs/,/^    }/p' app/build.gradle | head -30
+          if ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace -PreactNativeArchitectures="$RN_ARCHS"; then
             echo "gradle build ok"
           else
             echo "::warning::first gradle attempt failed, retrying once"
             sleep 10
-            ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace --info | tail -120
+            ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace -PreactNativeArchitectures="$RN_ARCHS" | tail -150
           fi
 
       - name: Collect APK + SHA256
@@ -143,6 +145,11 @@ jobs:
           if [ -z "$found" ]; then echo "no apk produced" >&2; exit 1; fi
           echo "$found" | while read -r f; do cp "$f" dist/; done
           ls -la dist
+          for a in dist/*.apk; do
+            echo "--- $a ---"
+            unzip -l "$a" | grep -aE "index.android.bundle|lib/arm64-v8a/libhermes|classes.dex" || echo "WARN: 没有内嵌 JS bundle（dev 包，需 Metro）"
+            tail -c 3000000 "$a" | grep -a -c "APK Sig Block 42" | sed 's/^/签名块命中次数: /'
+          done
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Upload artifact
