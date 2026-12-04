@@ -5,6 +5,9 @@ name: mobile-android-apk
 # 触发方式：Actions -> mobile-android-apk -> Run workflow
 
 on:
+  push:
+    branches:
+      - design/mobile-ui-convergence
   workflow_dispatch:
     inputs:
       gradle_task:
