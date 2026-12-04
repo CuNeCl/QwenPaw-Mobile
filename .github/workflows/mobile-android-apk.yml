@@ -96,19 +96,23 @@ jobs:
 
       - name: Build APK
         working-directory: apps/qwenpaw-mobile/android
-        run: ./gradlew ${{ inputs.gradle_task }} --no-daemon --stacktrace
+        env:
+          GRADLE_TASK: ${{ inputs.gradle_task || 'assembleDebug' }}
+        run: |
+          echo "gradle task = $GRADLE_TASK"
+          ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace
 
       - name: Collect APK + SHA256
         run: |
           set -euo pipefail
-          out=apps/qwenpaw-mobile/android/app/build/outputs/apk
           mkdir -p dist
-          find "$out" -type f -name '*.apk' -print -exec cp {} dist/ \;
-          if ! ls dist/*.apk >/dev/null 2>&1; then
-            echo "no apk produced" >&2
-            find "$out" -maxdepth 3 -type d >&2 || true
-            exit 1
-          fi
+          echo "--- 产物树 ---"
+          find apps/qwenpaw-mobile/android/app/build/outputs -maxdepth 4 -type d || true
+          found="$(find apps/qwenpaw-mobile/android -type f -name '*.apk' -path '*/outputs/apk/*' || true)"
+          echo "--- 找到的 APK ---"
+          echo "$found"
+          if [ -z "$found" ]; then echo "no apk produced" >&2; exit 1; fi
+          echo "$found" | while read -r f; do cp "$f" dist/; done
           ls -la dist
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
