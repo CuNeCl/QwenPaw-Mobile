@@ -83,7 +83,10 @@ jobs:
 
       - name: Generate native Android project (expo prebuild)
         working-directory: apps/qwenpaw-mobile
-        run: npx expo prebuild --platform android --no-clobber --yes
+        run: |
+          npx expo prebuild --help || true
+          npx expo prebuild --platform android
+          test -d android || { echo "prebuild did not produce android/" >&2; exit 1; }
 
       - name: Show generated SDK levels
         working-directory: apps/qwenpaw-mobile
